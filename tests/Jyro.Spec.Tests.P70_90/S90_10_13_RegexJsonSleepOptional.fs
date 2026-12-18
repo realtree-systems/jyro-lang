@@ -227,19 +227,22 @@ let ``JYRO-REQ-365 RegexFunction_WhenOneEvaluationExceedsTheTimeout_StopsAndRais
 [<Fact>]
 [<Trait("requirement", "JYRO-REQ-365")>]
 let ``JYRO-REQ-365 RegexTimeout_AppliesPerEvaluationNotToTheirTotal`` () =
+    // 250 ms per evaluation leaves headroom against OS scheduling pauses on
+    // loaded runners, while 1,000 evaluations still take longer in total than
+    // one evaluation's budget.
     let r, _ =
         timed (fun () ->
             Script.runWith
-                { withTimeout 50.0 with
+                { withTimeout 250.0 with
                     Input = ValueInput(Values.obj [ "t", Values.str (String('a', 2000)) ])
                     Limits = Some(Script.limits (fun o -> { o with MaxLoopIterations = 100000; MaxStatements = 100000 })) }
                 (lines [ "var i = 0"; "var n = 0"
-                         "while i < 200 do"
+                         "while i < 1000 do"
                          "  if RegexTest(Input.t, \"(a|b)*c?$\") then n = n + 1 end"
                          "  i = i + 1"
                          "end"
                          "Output.n = n" ]))
-    Assert.Equal(200.0, Values.asFloat (outProp "n" r))
+    Assert.Equal(1000.0, Values.asFloat (outProp "n" r))
 
 [<Fact>]
 [<Trait("requirement", "JYRO-REQ-366")>]

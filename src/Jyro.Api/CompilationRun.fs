@@ -96,18 +96,28 @@ module internal CompilationRun =
         // this returns, and a source with no timer and no wait handle holds
         // nothing that disposing would release.
         let cancel = new Threading.CancellationTokenSource()
-        let stage = CompilationStage(first, cancel.Token)
+        let deadlineTimestamp =
+            if timeout = TimeSpan.MaxValue || OperatingSystem.IsBrowser() then
+                Int64.MaxValue
+            else
+                let ticks = max 1L (int64 (timeout.TotalSeconds * float Diagnostics.Stopwatch.Frequency))
+                let now = Diagnostics.Stopwatch.GetTimestamp()
+                if now > Int64.MaxValue - ticks then Int64.MaxValue else now + ticks
+        let stage = CompilationStage(first, cancel.Token, deadlineTimestamp)
+        let timedOutResult () =
+            JyroResult<'T>.Failure(
+                DiagnosticMessage.Of(
+                    MessageCode.CompilationTimeLimitExceeded,
+                    args = [| box (int timeout.TotalMilliseconds) |]).WithStage(stage.Current))
         // The cell is also installed as the worker thread's own, so every
         // stage's long loops check it, not only the stages handed it.
         try
             match runOnLargerStack (fun () -> CompilationStage.RunAmbient(stage, fun () -> work stage)) timeout cancel with
             | Some result -> result
-            | None ->
-                JyroResult<'T>.Failure(
-                    DiagnosticMessage.Of(
-                        MessageCode.CompilationTimeLimitExceeded,
-                        args = [| box (int timeout.TotalMilliseconds) |]).WithStage(stage.Current))
+            | None -> timedOutResult ()
         with
+        | :? OperationCanceledException when stage.TimedOut ->
+            timedOutResult ()
         | :? JyroRuntimeException as ex ->
             JyroResult<'T>.Failure(
                 DiagnosticMessage.Of(ex.Code, ex.Args, ex.Location).WithStage(stage.Current))

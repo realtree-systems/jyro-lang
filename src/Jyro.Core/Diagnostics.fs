@@ -2050,7 +2050,7 @@ module DiagnosticFormatter =
 // compilation nobody is waiting for any more stops at its next check instead
 // of running on.
 [<Sealed>]
-type internal CompilationStage(first: MessageStage, token: System.Threading.CancellationToken) =
+type internal CompilationStage(first: MessageStage, token: System.Threading.CancellationToken, deadlineTimestamp: int64) =
     // The first stage of the path from the start, not from when the worker
     // enters it: a limit can be reached before the worker thread has run at
     // all, and the stage that was running then is the one it was about to
@@ -2058,20 +2058,35 @@ type internal CompilationStage(first: MessageStage, token: System.Threading.Canc
     [<VolatileField>]
     let mutable current = first
 
+    [<VolatileField>]
+    let mutable timedOut = false
+
+    let checkDeadline () =
+        token.ThrowIfCancellationRequested()
+        if deadlineTimestamp <> Int64.MaxValue && System.Diagnostics.Stopwatch.GetTimestamp() >= deadlineTimestamp then
+            timedOut <- true
+            raise (OperationCanceledException())
+
+    new(first: MessageStage, token: System.Threading.CancellationToken) =
+        CompilationStage(first, token, Int64.MaxValue)
+
     // A cell no one cancels, for a compilation run without a time limit.
-    new() = CompilationStage(MessageStage.Parse, System.Threading.CancellationToken.None)
+    new() = CompilationStage(MessageStage.Parse, System.Threading.CancellationToken.None, Int64.MaxValue)
 
     // The stage last entered.
     member _.Current = current
 
+    // Whether this stage stopped itself because `deadlineTimestamp` passed.
+    member _.TimedOut = timedOut
+
     // Records that `stage` is starting, after stopping the compilation if
-    // it has been abandoned.
+    // it has been abandoned or its deadline has passed.
     member _.Enter(stage: MessageStage) =
-        token.ThrowIfCancellationRequested()
+        checkDeadline ()
         current <- stage
 
-    // Stops the compilation if it has been abandoned.
-    member _.Check() = token.ThrowIfCancellationRequested()
+    // Stops the compilation if it has been abandoned or its deadline has passed.
+    member _.Check() = checkDeadline ()
 
     // The cell of the compilation running on this thread, if it runs under
     // a time limit: the worker thread of a timed compilation installs it
