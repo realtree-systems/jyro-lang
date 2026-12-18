@@ -829,6 +829,133 @@ module internal MathFunctions =
                     if group.Count > best.Count then best <- group
                 best.First :> JyroValue
 
+    /// <summary>Gives the place of each number in an array, counted from the largest or from the smallest.</summary>
+    /// <arg name="values">The array of numbers, in any order. A null element is given no place and is not counted; any other element that is not a number is a runtime error. Null is read as an empty array, and a value that is not an array is a runtime error.</arg>
+    /// <arg name="direction">Where the places are counted from: <c>"desc"</c> to give the largest number place 1, or <c>"asc"</c> to give the smallest place 1, with no case sensitivity for ASCII letters, so <c>"Desc"</c> is accepted too. Any other string, null, or a value of another type is a runtime error.</arg>
+    /// <returns>A new array with one element for each element of values, in the same order. For a number, its place: one more than how many numbers in values are greater than it, for <c>"desc"</c>, or less than it, for <c>"asc"</c>, compared as the relational operators compare them. Numbers equal in value share a place, and the places after them are skipped. Each place is an exact whole number. For a null element, null. Never null.</returns>
+    /// <example><c>Rank([50, 30, 30, 20], "desc")</c> returns <c>[1, 2, 2, 4]</c>; <c>Rank([50, null, 20], "asc")</c> returns <c>[2, null, 1]</c>.</example>
+    type RankFunction() =
+        inherit JyroFunctionBase("Rank",
+            Signatures.create
+                [ Parameter.Required("values", ParameterType.Array)
+                  Parameter.Required("direction", ParameterType.String) ]
+                ParameterType.Array)
+        override _.Effect = FunctionEffect.Pure
+        override this.Execute(args, ctx) =
+            let values = args.GetArray(0)
+            let direction = args.GetString(1)
+            // Checked after the two arguments' types and before any work, as
+            // SortByField checks its direction: a null is refused as `null`,
+            // not read as the empty string, and neither is read as a default.
+            let isDesc =
+                if args.[1] :? JyroNull then
+                    JyroError.raiseRuntime MessageCode.InvalidSortDirection [| box "null" |]
+                elif AsciiCase.equals direction "desc" then true
+                elif AsciiCase.equals direction "asc" then false
+                else JyroError.raiseRuntime MessageCode.InvalidSortDirection [| box direction |]
+            let ns = numbersOf ctx "Rank" values
+            let ticker = Bounds.Ticker ctx
+            // The numbers in the order `Sort` gives them: by double, and with
+            // equal doubles, the exact numbers first, by exact value.
+            let sorted = sortedNumbers ctx ns
+            let count = sorted.Length
+            // The first position from `lo` up to `hi` whose number does not
+            // satisfy `before`, which holds of a prefix of that range.
+            let bound (lo: int) (hi: int) (before: JyroNumber -> bool) =
+                let mutable lo = lo
+                let mutable hi = hi
+                while lo < hi do
+                    ticker.Tick()
+                    let mid = lo + (hi - lo) / 2
+                    if before sorted.[mid] then lo <- mid + 1 else hi <- mid
+                lo
+            // A number `y` is greater than `x`, as `>` compares them, when its
+            // double is greater, or when both are exact and its exact value
+            // is greater: rounding to a double never reverses two exact
+            // values, so a greater double is a greater number whatever the
+            // representations. Neither is so when the doubles are equal and
+            // either is inexact. So the numbers greater than `x` are those
+            // after its run of equal doubles, and, when `x` is exact, the
+            // exact numbers in that run of a greater exact value; less than
+            // `x` the same way, before it.
+            let placeOf (x: JyroNumber) : JyroValue =
+                let runStart = bound 0 count (fun y -> y.Value < x.Value)
+                let runEnd = bound runStart count (fun y -> y.Value <= x.Value)
+                let exactEnd = bound runStart runEnd (fun y -> y.IsExact)
+                let beyond =
+                    if isDesc then
+                        let inRun =
+                            if x.IsExact then exactEnd - bound runStart exactEnd (fun y -> y.DecimalValue <= x.DecimalValue)
+                            else 0
+                        count - runEnd + inRun
+                    else
+                        let inRun =
+                            if x.IsExact then bound runStart exactEnd (fun y -> y.DecimalValue < x.DecimalValue) - runStart
+                            else 0
+                        runStart + inRun
+                JyroNumber(decimal (beyond + 1)) :> JyroValue
+            Bounds.copyOf ticker values.Count (fun i ->
+                match values.Items.[i] with
+                | :? JyroNumber as x -> placeOf x
+                | _ -> JyroNull.Instance :> JyroValue) :> JyroValue
+
+    /// <summary>Gives the total of the numbers in an array up to each of its elements.</summary>
+    /// <arg name="values">The array of numbers. A null element adds nothing; any other element that is not a number is a runtime error. Null is read as an empty array, and a value that is not an array is a runtime error.</arg>
+    /// <returns>A new array with one element for each element of values, in the same order: the total <c>Sum</c> gives of the elements from the first up to and including that one, so 0 until the first number. Each total is exact when every number up to it is exact and the total can be held exactly; otherwise the numbers up to it are added in order as floating-point values. A total too large to hold is a runtime error. Never null.</returns>
+    /// <example><c>RunningSum([1, 2, null, 4])</c> returns <c>[1, 3, 3, 7]</c>; <c>RunningSum([])</c> returns <c>[]</c>.</example>
+    type RunningSumFunction() =
+        inherit JyroFunctionBase("RunningSum", Signatures.unary "values" ParameterType.Array ParameterType.Array)
+        override _.Effect = FunctionEffect.Pure
+        override this.Execute(args, ctx) =
+            let values = args.GetArray(0)
+            // Every element is checked before any total is given, as `Sum`
+            // checks them, so an element that is not a number is refused
+            // wherever it is.
+            numbersOf ctx "RunningSum" values |> ignore
+            let ticker = Bounds.Ticker ctx
+            // Each total is the one `Sum` gives of the elements up to it. The
+            // exact total is kept in integers, a significand at the largest
+            // scale so far, as `exactTotal` counts it, and the double total
+            // is added in order of position from 0.0, as `Sum` adds it when
+            // the numbers are not all exact or the exact total is not held.
+            let mutable allExactSoFar = true
+            let mutable significand = BigInteger.Zero
+            let mutable scale = 0
+            let mutable doubleTotal = 0.0
+            // The total of no numbers: `Sum([])`, an exact 0.
+            let mutable total = JyroNumber(0m) :> JyroValue
+            // The array is made at its full size once, as `Bounds.copyOf`
+            // makes one, after its size is checked.
+            Bounds.requireSize (int64 values.Count)
+            let result = JyroArray(values.Count)
+            for i = 0 to values.Count - 1 do
+                ticker.Tick()
+                match values.Items.[i] with
+                | :? JyroNumber as n ->
+                    doubleTotal <- doubleTotal + n.Value
+                    let held =
+                        if allExactSoFar && n.IsExact then
+                            let struct (m, s) = ExactNumber.parts n.DecimalValue
+                            if s > scale then
+                                significand <- significand * pow10 (s - scale)
+                                scale <- s
+                            significand <- significand + m * pow10 (scale - s)
+                            ExactNumber.ofParts significand scale
+                        else
+                            allExactSoFar <- false
+                            ValueNone
+                    total <-
+                        match held with
+                        | ValueSome d -> JyroNumber(d) :> JyroValue
+                        | ValueNone when Double.IsFinite doubleTotal -> JyroNumber(doubleTotal) :> JyroValue
+                        // The diagnostic names `values` and gives the array,
+                        // as `Sum`'s does.
+                        | ValueNone -> computed this [ values.ToStringValue() ] doubleTotal
+                // A null adds nothing: the total up to it is the one before.
+                | _ -> ()
+                result.Add(total)
+            result :> JyroValue
+
     /// <summary>Returns a random integer from a range.</summary>
     /// <remarks>Returns a random value: each call can give a different result.</remarks>
     /// <arg name="min">The lowest integer that can be returned, from -2147483648 to 2147483647. A number with a fractional part, a number outside that range, null, or a value that is not a number is a runtime error.</arg>
@@ -875,4 +1002,6 @@ module internal MathFunctions =
           ClampFunction()
           MedianFunction()
           ModeFunction()
+          RankFunction()
+          RunningSumFunction()
           RandomIntFunction() ]

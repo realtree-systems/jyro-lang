@@ -1259,6 +1259,40 @@ Output.high = Clamp(99, 0, 10)"""
         let output = Runner.expectSuccess src (JyroObject() :> JyroValue)
         Assert.Equal(2.0, Runner.prop "result" output |> Runner.asNumber)
 
+    // -- Rank / RunningSum ------------------------------------------------------
+
+    let private scaledFinite (xs: float list) =
+        xs
+        |> List.filter (fun x -> not (System.Double.IsNaN(x) || System.Double.IsInfinity(x)))
+        |> List.map (fun x -> x * 0.001)
+
+    [<FsCheck.Xunit.Property(Arbitrary = [| typeof<RuntimeArbitraries> |])>]
+    let ``RunningSum(xs)[i] == Sum(Slice(xs, 0, i + 1))`` (xs: float list) =
+        runWithXs (scaledFinite xs) """var r = RunningSum(Input.xs)
+Output.result = Length(r) == Length(Input.xs) and Length(Where(Range(0, Length(Input.xs)), i => r[i] != Sum(Slice(Input.xs, 0, i + 1)))) == 0"""
+        |> Runner.asBool
+
+    [<FsCheck.Xunit.Property(Arbitrary = [| typeof<RuntimeArbitraries> |])>]
+    let ``Last(RunningSum(xs)) == Sum(xs) for non-empty`` (xs: float list) =
+        let finite = scaledFinite xs
+        if List.isEmpty finite then true
+        else runWithXs finite "Output.result = Last(RunningSum(Input.xs)) == Sum(Input.xs)" |> Runner.asBool
+
+    // Repeated so that ties are common, which the generator alone rarely gives.
+    [<FsCheck.Xunit.Property(Arbitrary = [| typeof<RuntimeArbitraries> |])>]
+    let ``Rank(xs, "desc")[i] is one more than the count of greater elements`` (xs: float list) =
+        let finite = scaledFinite xs
+        runWithXs (finite @ List.rev finite) """var r = Rank(Input.xs, "desc")
+Output.result = Length(Where(Range(0, Length(Input.xs)), i => r[i] != Length(Where(Input.xs, y => y > Input.xs[i])) + 1)) == 0"""
+        |> Runner.asBool
+
+    [<FsCheck.Xunit.Property(Arbitrary = [| typeof<RuntimeArbitraries> |])>]
+    let ``Rank(xs, "asc")[i] is one more than the count of lesser elements`` (xs: float list) =
+        let finite = scaledFinite xs
+        runWithXs (finite @ List.rev finite) """var r = Rank(Input.xs, "asc")
+Output.result = Length(Where(Range(0, Length(Input.xs)), i => r[i] != Length(Where(Input.xs, y => y < Input.xs[i])) + 1)) == 0"""
+        |> Runner.asBool
+
     [<Fact>]
     let ``Power with exponent 0 is 1`` () =
         let src = "Output.result = Power(7, 0)"
