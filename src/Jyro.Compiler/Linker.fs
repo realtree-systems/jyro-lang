@@ -119,6 +119,39 @@ module internal Linker =
         | Some e when FunctionEffect.isOneOfFour e -> Some e
         | _ -> None
 
+    /// Resolution outcome for a call target name against the available functions.
+    type private FunctionResolution =
+        | Resolved of canonicalName: string * func: IJyroFunction
+        | Ambiguous of candidates: string list
+        | NotFound
+
+    let private shortNameOf (name: string) : string option =
+        let idx = name.IndexOf("::", System.StringComparison.Ordinal)
+        if idx >= 0 then Some (name.Substring(idx + 2)) else None
+
+    /// Resolve a call name against `functions`:
+    /// 1. An exact match always wins (covers qualified calls, unqualified user/library/host functions, and stdlib).
+    /// 2. Otherwise, an unqualified name resolves to a unique namespaced function with that short name,
+    ///    or fails with `Ambiguous` when more than one namespace defines that short name.
+    let private resolveFunction (functions: Map<string, IJyroFunction>) (name: string) : FunctionResolution =
+        match functions.TryFind(name) with
+        | Some func -> Resolved(name, func)
+        | None ->
+            if name.Contains("::") then
+                NotFound
+            else
+                let matches =
+                    functions
+                    |> Map.toList
+                    |> List.choose (fun (k, f) ->
+                        match shortNameOf k with
+                        | Some short when short = name -> Some (k, f)
+                        | _ -> None)
+                match matches with
+                | [ (canonical, func) ] -> Resolved(canonical, func)
+                | [] -> NotFound
+                | many -> Ambiguous (many |> List.map fst |> List.sort)
+
     /// Check function calls in an expression
     let rec private linkExpr (ctx: LinkContext) (expr: Expr) : LinkContext =
         match expr with
@@ -130,8 +163,8 @@ module internal Linker =
             // A name declared as a function and as a variant resolves to the
             // variant's constructor (JYRO-ADR-162), so its call is checked
             // against the variant's fields like any other variant call.
-            match ctx'.Functions.TryFind(name) with
-            | Some func ->
+            match resolveFunction ctx'.Functions name with
+            | Resolved(canonicalName, func) ->
                 // Each call resolved is where an abandoned compilation stops
                 // (JYRO-ADR-100): resolving one reads the callee's signature
                 // and effect, which are a host's code and may be slow.
@@ -142,10 +175,10 @@ module internal Linker =
                     | PositionalArgs exprs ->
                         if exprs.Length < func.Signature.MinArgs || exprs.Length > func.Signature.MaxArgs then
                             if exprs.Length < func.Signature.MinArgs then
-                                let msgArgs = [| box name; box func.Signature.MinArgs; box exprs.Length |]
+                                let msgArgs = [| box canonicalName; box func.Signature.MinArgs; box exprs.Length |]
                                 ctx'.AddError(MessageCode.TooFewArguments, msgArgs, loc)
                             else
-                                let msgArgs = [| box name; box func.Signature.MaxArgs; box exprs.Length |]
+                                let msgArgs = [| box canonicalName; box func.Signature.MaxArgs; box exprs.Length |]
                                 ctx'.AddError(MessageCode.TooManyArguments, msgArgs, loc)
                         else
                             ctx'
@@ -159,7 +192,7 @@ module internal Linker =
                             |> List.groupBy id
                             |> List.filter (fun (_, group) -> group.Length > 1)
                             |> List.fold (fun (c: LinkContext) (dupName, _) ->
-                                c.AddError(MessageCode.DuplicateNamedArgument, [| box dupName; box name |], loc)
+                                c.AddError(MessageCode.DuplicateNamedArgument, [| box dupName; box canonicalName |], loc)
                             ) ctx'
                         let c2 =
                             Set.difference providedSet paramNames
@@ -168,11 +201,11 @@ module internal Linker =
                                 // parameters it has are not joined into one
                                 // argument, which would be a list, not a name
                                 // (spec 130.6.2).
-                                c.AddError(MessageCode.UnknownNamedArgument, [| box unknownName; box name |], loc)
+                                c.AddError(MessageCode.UnknownNamedArgument, [| box unknownName; box canonicalName |], loc)
                             ) c1
                         Set.difference requiredParams providedSet
                         |> Set.fold (fun (c: LinkContext) missingName ->
-                            c.AddError(MessageCode.MissingRequiredNamedArgument, [| box missingName; box name |], loc)
+                            c.AddError(MessageCode.MissingRequiredNamedArgument, [| box missingName; box canonicalName |], loc)
                         ) c2
                 let ctx''' =
                     match tryReadEffect func with
@@ -181,7 +214,7 @@ module internal Linker =
                         // it is, `Mutating` included (JYRO-REQ-1723).
                         ctx''.AddError(
                             MessageCode.MaxEffectNotApplicable,
-                            [| box name; box (FunctionEffect.name ctx''.MaxEffect) |],
+                            [| box canonicalName; box (FunctionEffect.name ctx''.MaxEffect) |],
                             loc)
                     | Some calleeEffect when FunctionEffect.exceeds calleeEffect ctx''.MaxEffect ->
                         let effectName = FunctionEffect.name calleeEffect
@@ -194,7 +227,7 @@ module internal Linker =
                         // the diagnostic is the call.
                         ctx''.AddError(
                             MessageCode.FunctionEffectExceedsMax,
-                            [| box name; box effectName; box maxName |],
+                            [| box canonicalName; box effectName; box maxName |],
                             loc)
                     | Some _ ->
                         ctx''
@@ -204,13 +237,16 @@ module internal Linker =
                 // the same one exactly when this call added no diagnostic.
                 let ctx'''' =
                     if obj.ReferenceEquals(ctx'''.Messages, ctx'.Messages) then
-                        match checkCall func name callArgs loc with
+                        match checkCall func canonicalName callArgs loc with
                         | Some refusal -> { ctx''' with Messages = refusal :: ctx'''.Messages }
                         | None -> ctx'''
                     else
                         ctx'''
-                ctx''''.MarkReferenced(name)
-            | None ->
+                ctx''''.MarkReferenced(canonicalName)
+            | Ambiguous candidates ->
+                let loc = pos.Location
+                ctx'.AddError(MessageCode.AmbiguousFunction, [| box name; box (String.concat ", " candidates) |], loc)
+            | NotFound ->
                 let loc = pos.Location
                 ctx'.AddError(MessageCode.UndefinedFunction, [| box name |], loc)
         | Binary(left, _, right, _) ->
@@ -381,12 +417,12 @@ module internal Linker =
         | Call(name, callArgs, _) ->
             CompilationStage.CheckAmbient()
             let calleeEffect =
-                match functions.TryFind(name) with
+                match resolveFunction functions name with
                 // A function whose effect cannot be read adds nothing here:
                 // its call is reported as `MaxEffectNotApplicable` where it
                 // stands, so the compilation fails (JYRO-REQ-1723).
-                | Some f -> tryReadEffect f |> Option.defaultValue FunctionEffect.Pure
-                | None -> FunctionEffect.Pure
+                | Resolved(_, f) -> tryReadEffect f |> Option.defaultValue FunctionEffect.Pure
+                | Ambiguous _ | NotFound -> FunctionEffect.Pure
             let argsEffect =
                 match callArgs with
                 | PositionalArgs exprs ->
@@ -645,6 +681,77 @@ module internal Linker =
                 | Delete _ -> c
             ) ctx
         declared, userFunctions, variantConstructors
+
+    /// Rewrite any unqualified call that resolved to a namespaced function to
+    /// its canonical `namespace::Name` so downstream compilation, `.jyrx`
+    /// serialization, and load-time call checks all bind directly by exact name.
+    let rec private canonicalizeExpr (functions: Map<string, IJyroFunction>) (expr: Expr) : Expr =
+        match expr with
+        | Call(name, callArgs, pos) ->
+            let canonicalName =
+                match resolveFunction functions name with
+                | Resolved(cn, _) -> cn
+                | Ambiguous _ | NotFound -> name
+            let args' =
+                match callArgs with
+                | PositionalArgs exprs -> PositionalArgs (exprs |> List.map (canonicalizeExpr functions))
+                | NamedArgs pairs -> NamedArgs (pairs |> List.map (fun (k, e) -> k, canonicalizeExpr functions e))
+            Call(canonicalName, args', pos)
+        | Binary(l, op, r, pos) -> Binary(canonicalizeExpr functions l, op, canonicalizeExpr functions r, pos)
+        | Unary(op, o, pos) -> Unary(op, canonicalizeExpr functions o, pos)
+        | Ternary(c, t, e, pos) -> Ternary(canonicalizeExpr functions c, canonicalizeExpr functions t, canonicalizeExpr functions e, pos)
+        | PropertyAccess(t, p, pos) -> PropertyAccess(canonicalizeExpr functions t, p, pos)
+        | IndexAccess(t, i, pos) -> IndexAccess(canonicalizeExpr functions t, canonicalizeExpr functions i, pos)
+        | ObjectLiteral(props, pos) -> ObjectLiteral(props |> List.map (fun (k, e) -> k, canonicalizeExpr functions e), pos)
+        | ArrayLiteral(elems, pos) -> ArrayLiteral(elems |> List.map (canonicalizeExpr functions), pos)
+        | Lambda(ps, body, pos) -> Lambda(ps, canonicalizeExpr functions body, pos)
+        | TypeCheck(e, t, neg, pos) -> TypeCheck(canonicalizeExpr functions e, t, neg, pos)
+        | IncrementDecrement(e, inc, pre, pos) -> IncrementDecrement(canonicalizeExpr functions e, inc, pre, pos)
+        | MatchExpr(e, cases, pos) ->
+            MatchExpr(
+                canonicalizeExpr functions e,
+                cases |> List.map (fun mc -> { mc with Body = canonicalizeExpr functions mc.Body }),
+                pos)
+        | Literal _ | Identifier _ -> expr
+
+    let rec private canonicalizeStmt (functions: Map<string, IJyroFunction>) (stmt: Stmt) : Stmt =
+        let optExpr = Option.map (canonicalizeExpr functions)
+        let block = List.map (canonicalizeStmt functions)
+        match stmt with
+        | VarDecl(n, th, init, pos) -> VarDecl(n, th, optExpr init, pos)
+        | Assignment(t, op, v, th, pos) -> Assignment(canonicalizeExpr functions t, op, canonicalizeExpr functions v, th, pos)
+        | If(c, tb, eis, eb, pos) ->
+            If(
+                canonicalizeExpr functions c,
+                block tb,
+                eis |> List.map (fun (e, s) -> canonicalizeExpr functions e, block s),
+                eb |> Option.map block,
+                pos)
+        | While(c, b, pos) -> While(canonicalizeExpr functions c, block b, pos)
+        | ForEach(v, c, b, pos) -> ForEach(v, canonicalizeExpr functions c, block b, pos)
+        | For(v, s, e, st, d, b, pos) ->
+            For(v, canonicalizeExpr functions s, canonicalizeExpr functions e, optExpr st, d, block b, pos)
+        | Switch(e, cases, def, pos) ->
+            Switch(
+                canonicalizeExpr functions e,
+                cases |> List.map (fun c -> { Values = c.Values |> List.map (canonicalizeExpr functions); Body = block c.Body }),
+                def |> Option.map block,
+                pos)
+        | Return(v, pos) -> Return(optExpr v, pos)
+        | Exit(v, pos) -> Exit(optExpr v, pos)
+        | Fail(m, pos) -> Fail(optExpr m, pos)
+        | FuncDef(n, ps, b, pos) -> FuncDef(n, ps, block b, pos)
+        | Match(e, cases, pos) ->
+            Match(
+                canonicalizeExpr functions e,
+                cases |> List.map (fun mc -> { mc with Body = block mc.Body }),
+                pos)
+        | Delete(t, pos) -> Delete(canonicalizeExpr functions t, pos)
+        | ExprStmt(e, pos) -> ExprStmt(canonicalizeExpr functions e, pos)
+        | UnionDef _ | Break _ | Continue _ -> stmt
+
+    let private hasNamespacedFunction (functions: Map<string, IJyroFunction>) : bool =
+        functions |> Map.exists (fun k _ -> k.Contains("::"))
 
     type LinkedProgram =
         { Program: Program
@@ -908,9 +1015,19 @@ module internal Linker =
                        || libraryVariantCtorMap.ContainsKey(name)
                     then None
                     else Some name)
+            let canonicalLibraryStatements =
+                if hasNamespacedFunction preCtx.Functions then
+                    libraryStatements |> List.map (canonicalizeStmt preCtx.Functions)
+                else
+                    libraryStatements
+            let canonicalProgram =
+                if hasNamespacedFunction userPass1.Functions then
+                    { program with Statements = program.Statements |> List.map (canonicalizeStmt userPass1.Functions) }
+                else
+                    program
             let linkedProgram =
-                { Program = program
-                  LibraryStatements = libraryStatements
+                { Program = canonicalProgram
+                  LibraryStatements = canonicalLibraryStatements
                   Functions = referencedFunctionMap
                   RequiredFunctions = requiredFunctions
                   UserFunctions = userFuncMap
