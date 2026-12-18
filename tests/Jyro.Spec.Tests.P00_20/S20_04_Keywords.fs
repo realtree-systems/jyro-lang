@@ -11,6 +11,7 @@ open RealTree.Jyro.Spec.Tests.Support
 /// Every place a script declares a name; {K} is the name.
 let private declarationSites =
     dict [ "var", "var {K} = 1"
+           "const", "const {K} = 1"
            "func", "func {K}() end"
            "parameter", "func f({K}) end"
            "lambda_bare_parameter", "Output.x = Map([1], {K} => 1)"
@@ -45,10 +46,10 @@ let controlsAtEverySite : seq<obj[]> =
 
 [<Fact>]
 [<Trait("requirement", "JYRO-REQ-1817")>]
-let ``JYRO-REQ-1817 Reserved_TheListHas38Words`` () =
-    Assert.Equal(38, reservedWords |> List.distinct |> List.length)
+let ``JYRO-REQ-1817 Reserved_TheListHas39Words`` () =
+    Assert.Equal(39, reservedWords |> List.distinct |> List.length)
     let expected =
-        [ "and"; "array"; "boolean"; "break"; "by"; "case"; "continue"; "default"; "delete"; "do"
+        [ "and"; "array"; "boolean"; "break"; "by"; "case"; "const"; "continue"; "default"; "delete"; "do"
           "downto"; "else"; "elseif"; "end"; "exit"; "fail"; "false"; "for"; "foreach"; "func"
           "if"; "in"; "is"; "match"; "not"; "null"; "number"; "object"; "or"; "return"
           "string"; "switch"; "then"; "to"; "true"; "union"; "var"; "while" ]

@@ -49,6 +49,9 @@ module internal Validator =
 
     type Scope =
         { Variables: Set<string>
+          /// The names of this scope declared with `const`. Held per scope so
+          /// an inner `var` of the same name shadows an outer `const`.
+          Constants: Set<string>
           /// The names of this scope whose declaration has the type hint
           /// `string` or a string literal as its initial value (spec 40.2.3).
           /// Held per scope, so a name is read at the declaration that 60.3.1
@@ -60,20 +63,28 @@ module internal Validator =
           /// identify one declaration, since a scope declares a name once.
           Id: int64 }
 
-        static member Empty = { Variables = Set.empty; StringTyped = Set.empty; Parent = None; InLoop = false; Id = nextScopeId () }
+        static member Empty = { Variables = Set.empty; Constants = Set.empty; StringTyped = Set.empty; Parent = None; InLoop = false; Id = nextScopeId () }
 
         member this.WithVariable(name: string) =
-            { this with Variables = this.Variables.Add(name); StringTyped = this.StringTyped.Remove(name) }
+            { this with Variables = this.Variables.Add(name); Constants = this.Constants.Remove(name); StringTyped = this.StringTyped.Remove(name) }
 
         /// `WithVariable`, recording whether the declaration is string-typed
         /// as 40.2.3 reads it.
         member this.WithVariable(name: string, isStringTyped: bool) =
             if isStringTyped then
-                { this with Variables = this.Variables.Add(name); StringTyped = this.StringTyped.Add(name) }
+                { this with Variables = this.Variables.Add(name); Constants = this.Constants.Remove(name); StringTyped = this.StringTyped.Add(name) }
             else this.WithVariable(name)
 
+        /// Adds a `const` binding to this scope, recording whether it is
+        /// string-typed as 40.2.3 reads it.
+        member this.WithConstant(name: string, isStringTyped: bool) =
+            { this with
+                Variables = this.Variables.Add(name)
+                Constants = this.Constants.Add(name)
+                StringTyped = if isStringTyped then this.StringTyped.Add(name) else this.StringTyped.Remove(name) }
+
         member this.Append() =
-            { Variables = Set.empty; StringTyped = Set.empty; Parent = Some this; InLoop = this.InLoop; Id = nextScopeId () }
+            { Variables = Set.empty; Constants = Set.empty; StringTyped = Set.empty; Parent = Some this; InLoop = this.InLoop; Id = nextScopeId () }
 
         member this.EnterLoop() =
             { this with InLoop = true }
@@ -98,6 +109,13 @@ module internal Validator =
         member this.IsStringTyped(name: string) : bool =
             if this.Variables.Contains(name) then this.StringTyped.Contains(name)
             elif this.Parent.IsSome then this.Parent.Value.IsStringTyped(name)
+            else false
+
+        /// Whether the declaration `name` resolves to (spec 60.3.1), the
+        /// nearest enclosing one, was declared with `const`.
+        member this.IsConst(name: string) : bool =
+            if this.Variables.Contains(name) then this.Constants.Contains(name)
+            elif this.Parent.IsSome then this.Parent.Value.IsConst(name)
             else false
 
     type ValidationContext =
@@ -429,7 +447,10 @@ module internal Validator =
             elif not (Ast.isAssignmentTarget e) || isGroupedIn pos e.Position (not isPrefix) then
                 ctx'.AddError(MessageCode.InvalidIncrementTarget, Array.empty, loc)
             else
-                ctx'
+                match e with
+                | Identifier(name, _) when ctx.Scope.IsConst(name) ->
+                    ctx'.AddError(MessageCode.ConstantIsReadOnly, [| box name |], loc)
+                | _ -> ctx'
         | MatchExpr(expr, cases, pos) ->
             let ctx' = validateExpr ctx expr
             let loc = pos.Location
@@ -500,6 +521,14 @@ module internal Validator =
                 ctx'.AddError(MessageCode.VariableAlreadyDeclared, [| box name |], loc)
             else
                 { ctx' with Scope = ctx'.Scope.WithVariable(name, declaresString typeHint init) }
+        | ConstDecl(name, typeHint, init, pos) ->
+            let ctx' = validateExpr ctx init
+            let ctx' = checkBoundNames ctx' [ name ] pos
+            if ctx'.Scope.Variables.Contains(name) then
+                let loc = pos.Location
+                ctx'.AddError(MessageCode.VariableAlreadyDeclared, [| box name |], loc)
+            else
+                { ctx' with Scope = ctx'.Scope.WithConstant(name, declaresString typeHint (Some init)) }
         | Assignment(target, op, value, typeHint, pos) ->
             let ctx' = validateExpr ctx target |> validateExpr <| value
             // `t += v` is tested as the `t + v` it performs (spec 40.2.8,
@@ -594,7 +623,10 @@ module internal Validator =
                 let loc = pos.Location
                 ctx'.AddError(MessageCode.InvalidAssignmentTarget, Array.empty, loc)
             else
-                ctx'
+                match target with
+                | Identifier(name, _) when ctx.Scope.IsConst(name) ->
+                    ctx'.AddError(MessageCode.ConstantIsReadOnly, [| box name |], pos.Location)
+                | _ -> ctx'
         | If(cond, thenBlock, elseIfs, elseBlock, _) ->
             let ctx' = validateExpr ctx cond
             let nested = { ctx' with NestingDepth = ctx'.NestingDepth + 1 }
@@ -989,6 +1021,7 @@ module internal Validator =
                 // Pre-pass only inspects UnionDef declarations; every other
                 // statement kind is walked later in validateStmt.
                 | VarDecl _
+                | ConstDecl _
                 | Assignment _
                 | If _
                 | While _
@@ -1166,6 +1199,7 @@ module internal Validator =
                 // is its own validation's `LibraryStatementForbidden`.
                 | UnionDef _
                 | VarDecl _
+                | ConstDecl _
                 | Assignment _
                 | If _
                 | While _

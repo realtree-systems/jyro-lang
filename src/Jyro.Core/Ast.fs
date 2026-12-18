@@ -120,6 +120,8 @@ type internal ForDirection =
 type internal Stmt =
     // Variable declaration (e.g., var x = 5)
     | VarDecl of name: string * typeHint: JyroType option * init: Expr option * pos: Position
+    // Constant declaration (e.g., const pi: number = 3.1415926)
+    | ConstDecl of name: string * typeHint: JyroType option * init: Expr * pos: Position
     // Assignment (e.g., x = 5, x += 3, Data.x: number = 42)
     | Assignment of target: Expr * op: AssignOp * value: Expr * typeHint: JyroType option * pos: Position
     | If of condition: Expr * thenBlock: Stmt list * elseIfs: (Expr * Stmt list) list * elseBlock: Stmt list option * pos: Position
@@ -147,6 +149,7 @@ type internal Stmt =
     member this.Position =
         match this with
         | VarDecl(_, _, _, pos) -> pos
+        | ConstDecl(_, _, _, pos) -> pos
         | Assignment(_, _, _, _, pos) -> pos
         | If(_, _, _, _, pos) -> pos
         | While(_, _, pos) -> pos
@@ -275,6 +278,7 @@ module internal Ast =
         | Break _
         | Continue _ -> true
         | VarDecl _
+        | ConstDecl _
         | Assignment _
         | If _
         | While _
@@ -292,6 +296,7 @@ module internal Ast =
     let tryAsFuncDef = function
         | FuncDef(name, parameters, body, pos) -> Some (name, parameters, body, pos)
         | VarDecl _
+        | ConstDecl _
         | Assignment _
         | If _
         | While _
@@ -311,6 +316,7 @@ module internal Ast =
     let tryAsUnionDef = function
         | UnionDef(name, variants, pos) -> Some (name, variants, pos)
         | VarDecl _
+        | ConstDecl _
         | Assignment _
         | If _
         | While _

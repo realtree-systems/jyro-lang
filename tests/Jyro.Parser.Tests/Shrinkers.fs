@@ -129,6 +129,8 @@ module internal Shrinkers =
                 | Some _ ->
                     yield VarDecl("x", None, None, p)
                 | None -> ()
+            | ConstDecl(_, _, _, p) ->
+                yield ConstDecl("x", None, Literal(JyroNumber(0.0), p), p)
             | Assignment(target, _, value, _, p) ->
                 yield ExprStmt(target, p)
                 yield ExprStmt(value, p)
@@ -189,6 +191,8 @@ module internal Shrinkers =
                 for e' in shrinkExpr e -> ExprStmt(e', p)
             | VarDecl(n, t, Some init, p) ->
                 for init' in shrinkExpr init -> VarDecl(n, t, Some init', p)
+            | ConstDecl(n, t, init, p) ->
+                for init' in shrinkExpr init -> ConstDecl(n, t, init', p)
             | Assignment(target, op, value, th, p) ->
                 for t' in shrinkExpr target -> Assignment(t', op, value, th, p)
                 for v' in shrinkExpr value -> Assignment(target, op, v', th, p)

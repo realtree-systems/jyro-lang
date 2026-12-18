@@ -130,6 +130,7 @@ module Generators =
         | Exit(Some _, _)
         | Fail(Some _, _)
         | VarDecl(_, _, Some _, _)
+        | ConstDecl _
         | Assignment _
         | Delete _ -> true
         | _ -> false
@@ -332,6 +333,12 @@ module Generators =
                     let! typeHint = Gen.optionOf genJyroType
                     let! init = Gen.optionOf (genExpr half)
                     return VarDecl(name, typeHint, init, pos)
+                }
+                2, gen {
+                    let! name = genIdentifier
+                    let! typeHint = Gen.optionOf genJyroType
+                    let! init = genExpr half
+                    return ConstDecl(name, typeHint, init, pos)
                 }
                 2, gen {
                     let! target = genAssignTarget half

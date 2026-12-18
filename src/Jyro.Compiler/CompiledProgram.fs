@@ -123,6 +123,7 @@ module internal Compiler =
         // Callers (see `collectFuncDefs` below) only ever supply FuncDef;
         // everything else is an internal invariant violation.
         | VarDecl _
+        | ConstDecl _
         | Assignment _
         | If _
         | While _

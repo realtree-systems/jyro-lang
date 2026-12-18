@@ -164,6 +164,7 @@ module internal Parser =
                 let block (body: Stmt list) = firstSome body (stmt (depth + 1))
                 match s with
                 | VarDecl(_, _, init, _) -> opt init
+                | ConstDecl(_, _, init, _) -> e init
                 | Assignment(target, _, value, _, _) -> e target |> orElse (fun () -> e value)
                 | If(cond, thenBlock, elseIfs, elseBlock, _) ->
                     e cond

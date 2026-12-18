@@ -133,7 +133,7 @@ module internal Lexer =
         |>> fun ((from, ()), next) -> LastToken.Extend(from, next)
 
     let reservedKeywords : Set<string> = Set.ofList [
-        "var"; "if"; "then"; "elseif"; "else"; "end"; "switch"; "do"; "case"; "default";
+        "var"; "const"; "if"; "then"; "elseif"; "else"; "end"; "switch"; "do"; "case"; "default";
         "while"; "for"; "foreach"; "in"; "return"; "fail"; "break"; "continue";
         "and"; "or"; "not"; "is"; "true"; "false"; "null";
         "number"; "string"; "boolean"; "object"; "array";
@@ -491,7 +491,7 @@ module internal Lexer =
 
     let private statementKeywords =
         Set.ofList [
-            "var"; "if"; "while"; "for"; "foreach"; "switch"; "match"; "return"; "exit"
+            "var"; "const"; "if"; "while"; "for"; "foreach"; "switch"; "match"; "return"; "exit"
             "fail"; "break"; "continue"; "delete"; "func"; "union" ]
 
     /// Whether an expression, or with `statement` a statement, begins at the

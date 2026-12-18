@@ -292,6 +292,13 @@ module internal Printer =
             | Some e -> emitLine (sprintf "%s = %s" core (printExpr e))
             | None -> emitLine core
 
+        | ConstDecl(name, typeHint, init, _) ->
+            let core =
+                match typeHint with
+                | Some t -> sprintf "const %s: %s" name (typeKeywordText t)
+                | None -> sprintf "const %s" name
+            emitLine (sprintf "%s = %s" core (printExpr init))
+
         | Assignment(target, op, value, typeHint, _) ->
             let targetText = printExprAt Prec.postfix target
             let typeText =

@@ -568,6 +568,9 @@ module internal StatementCompiler =
             | VarDecl(name, typeHint, init, _) ->
                 let (expr, ctx') = compileVarDecl ctx name typeHint init
                 (withStatementCheck ctx expr, ctx')
+            | ConstDecl(name, typeHint, init, _) ->
+                let (expr, ctx') = compileVarDecl ctx name typeHint (Some init)
+                (withStatementCheck ctx expr, ctx')
             | Assignment(target, op, value, typeHint, _) ->
                 (withStatementCheck ctx (compileAssignment ctx target op value typeHint), ctx)
             | If(cond, thenBlock, elseIfs, elseBlock, _) ->

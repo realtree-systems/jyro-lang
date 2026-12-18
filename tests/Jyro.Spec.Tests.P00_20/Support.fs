@@ -212,9 +212,9 @@ let placeOf (code: MessageCode) (source: string) : int * int * int =
     let l = m.Location.Value
     l.Line, l.Column, l.Length
 
-/// The standard 38 reserved words of 20.4.1.
+/// The standard 39 reserved words of 20.4.1.
 let reservedWords : string list =
-    [ "and"; "array"; "boolean"; "break"; "by"; "case"; "continue"; "default"; "delete"; "do"
+    [ "and"; "array"; "boolean"; "break"; "by"; "case"; "const"; "continue"; "default"; "delete"; "do"
       "downto"; "else"; "elseif"; "end"; "exit"; "fail"; "false"; "for"; "foreach"; "func"
       "if"; "in"; "is"; "match"; "not"; "null"; "number"; "object"; "or"; "return"
       "string"; "switch"; "then"; "to"; "true"; "union"; "var"; "while" ]
