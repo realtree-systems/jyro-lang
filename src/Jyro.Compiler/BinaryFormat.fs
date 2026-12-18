@@ -473,6 +473,12 @@ module internal BinaryFormat =
             w.Write(0x30uy)
             writeExpr w target
             writePosition w pos
+        | ConstDecl(name, typeHint, init, pos) ->
+            w.Write(0x31uy)
+            writeString w name
+            writeOption w writeJyroType typeHint
+            writeExpr w init
+            writePosition w pos
 
     // --- Reader helpers ---
 
@@ -842,6 +848,12 @@ module internal BinaryFormat =
                 let target = readExpr r
                 let pos = readPosition r
                 Delete(target, pos)
+            | 0x31uy ->
+                let name = readString r
+                let typeHint = readOption r readJyroType
+                let init = readExpr r
+                let pos = readPosition r
+                ConstDecl(name, typeHint, init, pos)
             | tag -> failwithf "Unknown Stmt tag: 0x%02X" tag
         finally
             exitDepth r

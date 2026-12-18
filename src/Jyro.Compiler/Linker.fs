@@ -283,6 +283,8 @@ module internal Linker =
             match init with
             | Some expr -> linkExpr ctx expr
             | None -> ctx
+        | ConstDecl(_, _, init, _) ->
+            linkExpr ctx init
         | Assignment(target, _, value, _, _) ->
             ctx |> linkExpr <| target |> linkExpr <| value
         | If(cond, thenBlock, elseIfs, elseBlock, _) ->
@@ -371,6 +373,7 @@ module internal Linker =
         let ofBlock (stmts: Stmt list) = stmts |> List.collect callsInStmt
         match stmt with
         | VarDecl(_, _, init, _) -> ofOpt init
+        | ConstDecl(_, _, init, _) -> callsInExpr init
         | Assignment(target, _, value, _, _) -> callsInExpr target @ callsInExpr value
         | If(cond, thenBlock, elseIfs, elseBlock, _) ->
             callsInExpr cond
@@ -472,6 +475,8 @@ module internal Linker =
             match init with
             | Some expr -> maxEffectInExpr functions expr
             | None -> FunctionEffect.Pure
+        | ConstDecl(_, _, init, _) ->
+            maxEffectInExpr functions init
         | Assignment(target, _, value, _, _) ->
             FunctionEffect.max (maxEffectInExpr functions target) (maxEffectInExpr functions value)
         | If(cond, thenBlock, elseIfs, elseBlock, _) ->
@@ -665,6 +670,7 @@ module internal Linker =
                 // Only top-level declarations are extracted; every other
                 // statement kind is walked later, if at all.
                 | VarDecl _
+                | ConstDecl _
                 | Assignment _
                 | If _
                 | While _
@@ -719,6 +725,7 @@ module internal Linker =
         let block = List.map (canonicalizeStmt functions)
         match stmt with
         | VarDecl(n, th, init, pos) -> VarDecl(n, th, optExpr init, pos)
+        | ConstDecl(n, th, init, pos) -> ConstDecl(n, th, canonicalizeExpr functions init, pos)
         | Assignment(t, op, v, th, pos) -> Assignment(canonicalizeExpr functions t, op, canonicalizeExpr functions v, th, pos)
         | If(c, tb, eis, eb, pos) ->
             If(
@@ -857,6 +864,7 @@ module internal Linker =
                 // Library scripts only carry FuncDef/UnionDef (LibraryValidator
                 // rejects everything else); the remaining cases are unreachable.
                 | VarDecl _
+                | ConstDecl _
                 | Assignment _
                 | If _
                 | While _
@@ -954,6 +962,7 @@ module internal Linker =
                 // in a validated library.
                 | UnionDef _
                 | VarDecl _
+                | ConstDecl _
                 | Assignment _
                 | If _
                 | While _

@@ -68,6 +68,8 @@ module internal AstEquality =
         match a, b with
         | VarDecl(na, ta, ia, _), VarDecl(nb, tb, ib, _) ->
             na = nb && ta = tb && eqExprOption ia ib
+        | ConstDecl(na, ta, ia, _), ConstDecl(nb, tb, ib, _) ->
+            na = nb && ta = tb && eqExpr ia ib
         | Assignment(ta, oa, va, ha, _), Assignment(tb, ob, vb, hb, _) ->
             oa = ob && ha = hb && eqExpr ta tb && eqExpr va vb
         | If(ca, ta, ea, elsa, _), If(cb, tb, eb, elsb, _) ->

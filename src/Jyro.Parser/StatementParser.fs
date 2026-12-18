@@ -69,6 +69,15 @@ module internal StatementParser =
         )
         |>> fun (((name, typeHint), init), pos) -> VarDecl(name, typeHint, init, pos)
 
+    // Constant declaration: const name [: type] = expr
+    let private pConstDecl =
+        withPos (
+            keyword "const" >>. identifier .>>.
+            opt (colon >>. typeKeyword) .>>
+            assignEq .>>. parseExpr
+        )
+        |>> fun (((name, typeHint), init), pos) -> ConstDecl(name, typeHint, init, pos)
+
     // Assignment statement: target [: type] op= value
     //
     // The parser does not verify that `target` is a valid assignment
@@ -278,6 +287,7 @@ module internal StatementParser =
             attempt pFuncDef
             attempt pUnionDef
             attempt pVarDecl
+            pConstDecl
             attempt pIf
             attempt pWhile
             attempt pFor

@@ -13,6 +13,7 @@ module internal LibraryValidator =
         | FuncDef _
         | UnionDef _ -> true
         | VarDecl _
+        | ConstDecl _
         | Assignment _
         | If _
         | While _

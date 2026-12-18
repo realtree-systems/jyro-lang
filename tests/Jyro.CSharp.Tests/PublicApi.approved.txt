@@ -301,6 +301,7 @@ enum MessageCode : IComparable, IConvertible, IFormattable, ISpanFormattable
     CanceledByHost = 5003
     CompilationTimeLimitExceeded = 6003
     ConcatWithInvalidType = 5209
+    ConstantIsReadOnly = 3205
     DateFormatInvalid = 5802
     DateFormatStringInvalid = 5801
     DateOutOfRange = 5806

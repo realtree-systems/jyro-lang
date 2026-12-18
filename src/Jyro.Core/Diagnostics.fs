@@ -121,6 +121,10 @@ type MessageCode =
     /// The operand of <c>++</c> or <c>--</c> is not a variable, property, or index expression.
     /// </summary>
     | InvalidIncrementTarget = 3204
+    /// <summary>
+    /// An assignment or <c>++</c>/<c>--</c> targets a variable declared with <c>const</c>.
+    /// </summary>
+    | ConstantIsReadOnly = 3205
     // 33xx - Type
     /// <summary>
     /// Either operand of <c>+</c> is a string literal, or a variable whose type hint or literal initializer marks it as a string.
@@ -883,6 +887,7 @@ module internal MessageTemplates =
         templates.[MessageCode.TypeHintOnCompoundAssignment] <- "Type hint is not allowed on a compound assignment"
         templates.[MessageCode.DuplicateTypeHint] <- "Type hint on '{0}' must appear on its first assignment"
         templates.[MessageCode.InvalidIncrementTarget] <- "Invalid increment or decrement target"
+        templates.[MessageCode.ConstantIsReadOnly] <- "Cannot reassign constant '{0}'"
         templates.[MessageCode.StringOperandInAddition] <- "The '+' operator does not accept a string operand"
         templates.[MessageCode.TypedVariableNeedsInitializer] <- "Typed variable '{0}' must have an initializer"
         // {0} is the statement's keyword as the source writes it.
@@ -1392,6 +1397,7 @@ type DiagnosticMessage internal (code: MessageCode, severity: MessageSeverity, s
         | MessageCode.TypeHintOnCompoundAssignment
         | MessageCode.DuplicateTypeHint
         | MessageCode.InvalidIncrementTarget
+        | MessageCode.ConstantIsReadOnly
         | MessageCode.StringOperandInAddition
         | MessageCode.TypedVariableNeedsInitializer
         | MessageCode.LoopStatementOutsideOfLoop
