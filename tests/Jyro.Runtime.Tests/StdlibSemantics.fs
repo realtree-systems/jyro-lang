@@ -491,3 +491,116 @@ let ``an unsupported binary operation still names a bad left operand`` () =
     let r = Runner.runEmpty "Output.r = true / 1"
     Assert.False(r.IsSuccess)
     assertNamesOperands "/" "boolean" "number" r.Messages
+
+// ---------------------------------------------------------------------------
+// Rank and RunningSum
+// ---------------------------------------------------------------------------
+
+let private elements (v: JyroValue) : JyroValue list =
+    let a = v :?> JyroArray
+    [ for i in 0 .. a.Count - 1 -> a.[i] ]
+
+let private assertJson (expected: string) (v: JyroValue) =
+    Assert.Equal(JyroValue.FromJson(expected).ToJson(), v.ToJson())
+
+[<Theory>]
+[<InlineData("RunningSum([1, 2, null, 4])", "[1, 3, 3, 7]")>]
+[<InlineData("RunningSum([])", "[]")>]
+[<InlineData("RunningSum(null)", "[]")>]
+[<InlineData("RunningSum([null, 5])", "[0, 5]")>]
+[<InlineData("RunningSum([null, null])", "[0, 0]")>]
+[<InlineData("RunningSum([-2, 2, 1.5])", "[-2, 0, 1.5]")>]
+let ``RunningSum gives the total up to each element`` (src: string, expected: string) =
+    assertJson expected (succeeds src)
+
+[<Fact>]
+let ``RunningSum keeps exact totals exact`` () =
+    // 0.1 + 0.2 is 0.3 exactly, as Sum gives it, not 0.30000000000000004.
+    let totals = elements (succeeds "RunningSum([0.1, 0.2, 0.3])")
+    Assert.All(totals, fun t -> Assert.True((t :?> JyroNumber).IsExact))
+    assertJson "[0.1, 0.3, 0.6]" (succeeds "RunningSum([0.1, 0.2, 0.3])")
+
+[<Fact>]
+let ``RunningSum is inexact from the first inexact number on`` () =
+    let totals = elements (succeeds "RunningSum([1, Power(2, 0.5), 3])")
+    Assert.Equal<bool list>([ true; false; false ], totals |> List.map (fun t -> (t :?> JyroNumber).IsExact))
+
+[<Fact>]
+let ``each total of RunningSum is the Sum of the elements up to it`` () =
+    let v =
+        Runner.expectSuccess
+            """var xs = [1, 1.0000000000000000000000000001, Power(2, 0.5), null, 79228162514264337593543950335, -79228162514264337593543950335, 0.25]
+var r = RunningSum(xs)
+Output.r = Length(Where(Range(0, Length(xs)), i => r[i] != Sum(Slice(xs, 0, i + 1)))) == 0
+# An exact total too large to hold, and then held again.
+var ys = [79228162514264337593543950335, 1, -1, 0.5]
+var t = RunningSum(ys)
+Output.t = Length(Where(Range(0, Length(ys)), i => t[i] != Sum(Slice(ys, 0, i + 1)))) == 0
+Output.exact = [TypeOf(t[2]), ToString(t[2])]"""
+            (JyroObject() :> JyroValue)
+    Assert.True(Runner.asBool (Runner.prop "r" v))
+    Assert.True(Runner.asBool (Runner.prop "t" v))
+    Assert.Equal("79228162514264337593543950335", (Runner.prop "exact" v :?> JyroArray).[1].ToStringValue())
+
+[<Fact>]
+let ``RunningSum refuses a non-numeric element wherever it is`` () =
+    let r = Runner.run "Output.r = RunningSum([1, 'a', 2])" (JyroObject() :> JyroValue)
+    let m = r.Messages |> Seq.find (fun m -> m.Code = MessageCode.NumericElementRequired)
+    let args =
+        m.Args
+        |> Array.map (fun a -> System.Convert.ToString(a, System.Globalization.CultureInfo.InvariantCulture))
+        |> List.ofArray
+    Assert.Equal<string list>([ "RunningSum"; "1" ], args)
+
+[<Fact>]
+let ``RunningSum refuses a total too large to hold`` () =
+    let codes = Runner.expectFailure "Output.r = RunningSum([1e308, 1e308])" (JyroObject() :> JyroValue)
+    Assert.Contains(MessageCode.NumberOverflow, codes)
+
+[<Theory>]
+[<InlineData("Rank([50, 30, 30, 20], 'desc')", "[1, 2, 2, 4]")>]
+[<InlineData("Rank([50, 30, 30, 20], 'asc')", "[4, 2, 2, 1]")>]
+[<InlineData("Rank([50, null, 20], 'asc')", "[2, null, 1]")>]
+[<InlineData("Rank([50, null, 20], 'Desc')", "[1, null, 2]")>]
+[<InlineData("Rank([1, 1.0, 1.00], 'desc')", "[1, 1, 1]")>]
+[<InlineData("Rank([-1, 0, -0.5], 'asc')", "[1, 3, 2]")>]
+[<InlineData("Rank([], 'desc')", "[]")>]
+[<InlineData("Rank(null, 'desc')", "[]")>]
+[<InlineData("Rank([null], 'desc')", "[null]")>]
+let ``Rank gives each number its place`` (src: string, expected: string) =
+    assertJson expected (succeeds src)
+
+[<Fact>]
+let ``Rank's places are exact whole numbers`` () =
+    let places = elements (succeeds "Rank([Power(2, 0.5), 1.5], 'desc')")
+    Assert.All(places, fun p -> Assert.True((p :?> JyroNumber).IsExact))
+
+[<Fact>]
+let ``Rank compares as the relational operators compare`` () =
+    // a = exact 1, b = exact 1 + 1e-28, c = inexact 1. As > and < compare
+    // them, b is greater than a, and c is neither greater nor less than
+    // either: an inexact number is compared by its double, which all three
+    // share.
+    let v =
+        Runner.expectSuccess
+            """var a = 1
+var b = 1.0000000000000000000000000001
+var c = Power(1, 0.5)
+Output.desc = Rank([a, b, c], "desc")
+Output.asc = Rank([a, b, c], "asc")"""
+            (JyroObject() :> JyroValue)
+    assertJson "[2, 1, 1]" (Runner.prop "desc" v)
+    assertJson "[1, 2, 1]" (Runner.prop "asc" v)
+
+[<Theory>]
+[<InlineData("Rank([1], 'down')")>]
+[<InlineData("Rank([1], '')")>]
+[<InlineData("Rank([1], null)")>]
+let ``Rank refuses a direction that is neither asc nor desc`` (src: string) =
+    let codes = Runner.expectFailure ("Output.r = " + src) (JyroObject() :> JyroValue)
+    Assert.Contains(MessageCode.InvalidSortDirection, codes)
+
+[<Fact>]
+let ``Rank refuses a non-numeric element`` () =
+    let codes = Runner.expectFailure "Output.r = Rank([1, true], 'desc')" (JyroObject() :> JyroValue)
+    Assert.Contains(MessageCode.NumericElementRequired, codes)

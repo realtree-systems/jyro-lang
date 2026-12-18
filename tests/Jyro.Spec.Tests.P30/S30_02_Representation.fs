@@ -70,6 +70,10 @@ let inventory =
         // 90.2.3
         "Absolute"; "Floor"; "Ceiling"; "Round"; "Min"; "Max"; "Power"; "SquareRoot"; "Log"; "Sum"
         "Average"; "Clamp"; "Median"; "Mode"; "RandomInt"
+        // Ahead of the book, which does not list them yet. Neither tells the
+        // representation: RunningSum's totals are Sum's, and Rank's places
+        // are always exact.
+        "Rank"; "RunningSum"
         // 90.2.4
         "Now"; "Today"; "ParseDate"; "FormatDate"; "DateAdd"; "DateDiff"; "DatePart"
         // 90.2.5

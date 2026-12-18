@@ -70,7 +70,8 @@ let all : Listed list =
       f "90.2.2" "SortByField" [ r "items" "[{a: 2}, {a: 1}]"; r "fieldName" "\"a\""; r "direction" "\"asc\"" ]
       f "90.2.2" "GroupBy" [ r "items" "[{a: 1}]"; r "fieldName" "\"a\"" ]
       f "90.2.2" "SelectMany" [ r "items" "[{a: [1]}]"; r "fieldName" "\"a\"" ]
-      // 90.2.3 math functions (15)
+      // 90.2.3 math functions (17). Rank and RunningSum are ahead of the book,
+      // which does not list them yet.
       f "90.2.3" "Absolute" [ r "value" "-1" ]
       f "90.2.3" "Floor" [ r "value" "1.5" ]
       f "90.2.3" "Ceiling" [ r "value" "1.5" ]
@@ -85,6 +86,8 @@ let all : Listed list =
       f "90.2.3" "Clamp" [ r "value" "5"; r "min" "0"; r "max" "3" ]
       f "90.2.3" "Median" [ r "values" "[1, 2, 3]" ]
       f "90.2.3" "Mode" [ r "values" "[1, 1, 2]" ]
+      f "90.2.3" "Rank" [ r "values" "[2, 1]"; r "direction" "\"desc\"" ]
+      f "90.2.3" "RunningSum" [ r "values" "[1, 2]" ]
       f "90.2.3" "RandomInt" [ r "min" "0"; r "max" "3" ]
       // 90.2.4 date and time functions (7)
       f "90.2.4" "Now" []

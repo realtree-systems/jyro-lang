@@ -80,6 +80,8 @@ module StdlibCoverage =
             "Min"
             "Mode"
             "Power"
+            "Rank"
+            "RunningSum"
             "Round"
             "SquareRoot"
             "Sum"
