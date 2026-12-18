@@ -201,7 +201,9 @@ public class EngineBindingTests
             "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>"
             + "<Nullable>disable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup><ItemGroup>" + references + "</ItemGroup></Project>");
         File.WriteAllText(Path.Combine(root, "Program.cs"), program);
-        var built = Run("dotnet", "build \"" + Path.Combine(root, "Host.csproj") + "\" -c Release -o \"" + Path.Combine(root, "out") + "\" --nologo -v q", root);
+        // Build servers and reusable nodes outlive the command and hold its
+        // output pipes open, so reading the output to its end would never return.
+        var built = Run("dotnet", "build \"" + Path.Combine(root, "Host.csproj") + "\" -c Release -o \"" + Path.Combine(root, "out") + "\" --nologo -v q -nodeReuse:false --disable-build-servers", root);
         Assert.True(File.Exists(Path.Combine(root, "out", "Host.dll")), "The host did not build:\n" + built);
         return Path.Combine(root, "out");
     }

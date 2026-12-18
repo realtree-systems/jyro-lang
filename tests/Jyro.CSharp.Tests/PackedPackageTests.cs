@@ -67,7 +67,9 @@ internal sealed class PackedPackage
         Directory.CreateDirectory(output);
         var commit = Run("git", "rev-parse HEAD", root, TimeSpan.FromMinutes(1)).Split('\n')[0].Trim();
         var artifacts = artifactsPath is null ? "" : " --artifacts-path \"" + artifactsPath + "\"";
-        Run("dotnet", "pack \"" + Path.Combine(root, "src", "Jyro.Api", "Jyro.Api.fsproj") + "\" -c Release -o \"" + output + "\"" + artifacts,
+        // Build servers and reusable nodes outlive the command and hold its
+        // output pipes open, so reading the output to its end would never return.
+        Run("dotnet", "pack \"" + Path.Combine(root, "src", "Jyro.Api", "Jyro.Api.fsproj") + "\" -c Release -o \"" + output + "\"" + artifacts + " -nodeReuse:false --disable-build-servers",
             root, TimeSpan.FromMinutes(9));
         var nupkg = Directory.GetFiles(output, "RealTree.Jyro.*.nupkg").Single();
         var snupkgs = Directory.GetFiles(output, "RealTree.Jyro.*.snupkg");
@@ -190,7 +192,11 @@ public class PackedPackageTests
         using var process = Process.Start(psi)!;
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
-        process.WaitForExit();
+        if (!process.WaitForExit((int)TimeSpan.FromMinutes(1).TotalMilliseconds))
+        {
+            process.Kill(true);
+            throw new TimeoutException("gh api did not finish");
+        }
         if (process.ExitCode != 0)
             throw new InvalidOperationException("gh api could not list the repository at " + Package.Commit + " (is the commit pushed and gh signed in?): " + stderr.Result);
         return stdout.Result.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).ToHashSet(StringComparer.Ordinal);
