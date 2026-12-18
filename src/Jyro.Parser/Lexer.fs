@@ -161,6 +161,29 @@ module internal Lexer =
                 else reply
         )
 
+    let private isAsciiAlphaNum (c: char) =
+        (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+
+    /// A qualified function name `namespace::name`: `namespace` is one or more
+    /// ASCII letters or digits, `name` is a non-keyword identifier, with no
+    /// whitespace around `::`.
+    let qualifiedName : Parser<string * string, unit> =
+        attempt (
+            lexeme (
+                many1Satisfy isAsciiAlphaNum .>> pstring "::" .>>. (
+                    fun stream ->
+                        let start = stream.IndexToken
+                        let tag = stream.StateTag
+                        let reply = word stream
+                        if reply.Status = ReplyStatus.Ok && isKeyword reply.Result then
+                            stream.Seek(start)
+                            stream.StateTag <- tag
+                            Reply(ReplyStatus.Error, messageError (sprintf "'%s' is a reserved keyword" reply.Result))
+                        else reply
+                )
+            )
+        )
+
     let anyIdentifier =
         lexeme word
 
@@ -391,7 +414,9 @@ module internal Lexer =
     let lbrace = symbol "{"
     let rbrace = symbol "}"
     let comma = symbol ","
-    let colon = symbol ":"
+    // Single `:` never consumes the first half of `::`, so a qualified call
+    // such as `Foo(contoso::Insert(1))` is not misread as a named argument.
+    let colon = attempt (lexeme (pstring ":" .>> notFollowedBy (pchar ':')))
     let dot = symbol "."
     let arrow = symbol "=>"
     let questionMark = symbol "?"

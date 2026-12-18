@@ -102,9 +102,32 @@ module internal ExpressionParser =
         )
         |>> fun ((expr, cases), pos) -> MatchExpr(expr, cases, pos)
 
+    /// Parse a single named argument: identifier: expr
+    /// Uses anyIdentifier since parameter names can be keywords (e.g., "array", "number")
+    let private pNamedArg : Parser<string * Expr, unit> =
+        attempt (anyIdentifier .>> colon) .>>. pExpr
+
+    /// The arguments of a call. A first argument that begins `name :` makes
+    /// them named, and only that is looked ahead at: no positional argument
+    /// begins so. The named arguments are then read committed, so an error in
+    /// a value, a `CallTargetNotName` among them (JYRO-DEF-787), is the error
+    /// of the parse and is not unwound into a positional reading.
+    let private pCallArgs : Parser<CallArgs, unit> =
+        between lparen rparen (
+            (followedBy (attempt (anyIdentifier .>> colon)) >>. sepBy1 pNamedArg comma |>> NamedArgs)
+            <|>
+            (sepBy pExpr comma |>> PositionalArgs)
+        )
+
+    /// A qualified function call `namespace::Name(args)`.
+    let private pQualifiedCall : Parser<Expr, unit> =
+        withPos (qualifiedName .>> sameLine .>>. pCallArgs)
+        |>> fun (((ns, name), args), pos) -> Call(ns + "::" + name, args, pos)
+
     let private pPrimary : Parser<Expr, unit> =
         choice [
             pLambda
+            pQualifiedCall
             pNullLiteral
             pBoolLiteral
             attempt pNumberLiteral
@@ -123,23 +146,6 @@ module internal ExpressionParser =
         | IndexOp of Expr * Position
         | PostIncOp of Position
         | PostDecOp of Position
-
-    /// Parse a single named argument: identifier: expr
-    /// Uses anyIdentifier since parameter names can be keywords (e.g., "array", "number")
-    let private pNamedArg : Parser<string * Expr, unit> =
-        attempt (anyIdentifier .>> colon) .>>. pExpr
-
-    /// The arguments of a call. A first argument that begins `name :` makes
-    /// them named, and only that is looked ahead at: no positional argument
-    /// begins so. The named arguments are then read committed, so an error in
-    /// a value, a `CallTargetNotName` among them (JYRO-DEF-787), is the error
-    /// of the parse and is not unwound into a positional reading.
-    let private pCallArgs : Parser<CallArgs, unit> =
-        between lparen rparen (
-            (followedBy (attempt (anyIdentifier .>> colon)) >>. sepBy1 pNamedArg comma |>> NamedArgs)
-            <|>
-            (sepBy pExpr comma |>> PositionalArgs)
-        )
 
     /// A postfix operator. A `(`, `[`, `++` or `--` after a line end does not
     /// continue the expression before it: it starts the next expression

@@ -177,9 +177,12 @@ module internal StatementParser =
     let private pFuncParams =
         between lparen rparen (sepBy pFuncParam comma)
 
+    let private pFuncName : Parser<string, unit> =
+        (qualifiedName |>> fun (ns, name) -> ns + "::" + name) <|> identifier
+
     let private pFuncDef =
         withPos (
-            keyword "func" >>. identifier .>>. pFuncParams .>>.
+            keyword "func" >>. pFuncName .>>. pFuncParams .>>.
             pBlock .>>
             keyword "end"
         )

@@ -282,6 +282,7 @@ enum JyroValueType : IComparable, IConvertible, IFormattable, ISpanFormattable
     Object = 5
     String = 3
 enum MessageCode : IComparable, IConvertible, IFormattable, ISpanFormattable
+    AmbiguousFunction = 4107
     ArgumentNotProvided = 5103
     ArgumentTypeMismatch = 5104
     ArtifactCannotEncode = 7007

@@ -274,6 +274,10 @@ type MessageCode =
     /// none of the four effects.
     /// </summary>
     | MaxEffectNotApplicable = 4106
+    /// <summary>
+    /// An unqualified call matches functions in more than one namespace and must be qualified with <c>namespace::</c>.
+    /// </summary>
+    | AmbiguousFunction = 4107
     // 42xx - Argument validation
     /// <summary>
     /// A call supplies fewer positional arguments than the function's minimum parameter count.
@@ -919,6 +923,7 @@ module internal MessageTemplates =
         templates.[MessageCode.FunctionEffectExceedsMax] <- "Call to '{0}' with effect {1} exceeds the maximum effect {2}"
         // {0} is the function, {1} the maximum in force (JYRO-REQ-1723).
         templates.[MessageCode.MaxEffectNotApplicable] <- "The maximum effect {1} cannot be applied to '{0}': its effect cannot be read"
+        templates.[MessageCode.AmbiguousFunction] <- "Function '{0}' is ambiguous; qualify it as one of: {1}"
         templates.[MessageCode.TooFewArguments] <- "Function '{0}' requires at least {1} arguments, but {2} were provided"
         templates.[MessageCode.TooManyArguments] <- "Function '{0}' accepts at most {1} arguments, but {2} were provided"
         templates.[MessageCode.DuplicateNamedArgument] <- "Duplicate named argument '{0}' in call to '{1}'"
@@ -1418,6 +1423,7 @@ type DiagnosticMessage internal (code: MessageCode, severity: MessageSeverity, s
         | MessageCode.NoSourceProvided -> MessageStage.Validate
         // Link: the codes the Link row names.
         | MessageCode.UndefinedFunction
+        | MessageCode.AmbiguousFunction
         | MessageCode.FunctionEffectExceedsMax
         | MessageCode.MaxEffectNotApplicable
         | MessageCode.HostFunctionOverridesStdlib
