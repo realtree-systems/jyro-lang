@@ -81,7 +81,9 @@ public class TrimmedHostTests
                 + "<Nullable>disable</Nullable><ImplicitUsings>enable</ImplicitUsings><EnableTrimAnalyzer>true</EnableTrimAnalyzer>"
                 + "<TreatWarningsAsErrors>false</TreatWarningsAsErrors></PropertyGroup><ItemGroup>" + references + "</ItemGroup></Project>");
             File.WriteAllText(Path.Combine(root, "Program.cs"), program);
-            return Run("dotnet", "build \"" + Path.Combine(root, "Host.csproj") + "\" -c Release -o \"" + Path.Combine(root, "out") + "\" --nologo",
+            // Build servers and reusable nodes outlive the command and hold its
+            // output pipes open, so reading the output to its end would never return.
+            return Run("dotnet", "build \"" + Path.Combine(root, "Host.csproj") + "\" -c Release -o \"" + Path.Combine(root, "out") + "\" --nologo -nodeReuse:false --disable-build-servers",
                 root);
         }
         finally { try { Directory.Delete(root, true); } catch (IOException) { } }
