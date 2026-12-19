@@ -36,6 +36,30 @@ jobs:
       - name: Pack Jyro
         run: dotnet pack src/Jyro.Api/Jyro.Api.fsproj -c Release -o artifacts --no-build
 
+      - name: Verify package contents
+        run: |
+          nupkg=$(ls artifacts/*.nupkg)
+          snupkg=$(ls artifacts/*.snupkg)
+          dlls=$(unzip -Z1 "$nupkg" | grep -E '^lib/net8\.0/.*\.dll$' | sed 's/\.dll$//' | sort)
+          pdbs=$(unzip -Z1 "$snupkg" | grep -E '^lib/net8\.0/.*\.pdb$' | sed 's/\.pdb$//' | sort)
+          expected=$(printf '%s\n' \
+            lib/net8.0/Jyro.Api \
+            lib/net8.0/Jyro.Compiler \
+            lib/net8.0/Jyro.Core \
+            lib/net8.0/Jyro.Parser \
+            lib/net8.0/Jyro.Stdlib)
+          if [ "$dlls" != "$expected" ]; then
+            echo "Unexpected DLLs in $nupkg:"
+            echo "$dlls"
+            exit 1
+          fi
+          if [ "$pdbs" != "$dlls" ]; then
+            echo "PDBs in $snupkg do not match DLLs in $nupkg:"
+            echo "DLLs: $dlls"
+            echo "PDBs: $pdbs"
+            exit 1
+          fi
+
       - name: Upload nupkgs
         uses: actions/upload-artifact@v4
         with:

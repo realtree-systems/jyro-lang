@@ -18,6 +18,7 @@
 		     the five assemblies (JYRO-ADR-202 item 5). -->
 		<IncludeSymbols>true</IncludeSymbols>
 		<SymbolPackageFormat>snupkg</SymbolPackageFormat>
+		<TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludeProjectOutputInPackage</TargetsForTfmSpecificBuildOutput>
 		<TargetsForTfmSpecificDebugSymbolsInPackage>$(TargetsForTfmSpecificDebugSymbolsInPackage);IncludeReferencedSymbolsInPackage</TargetsForTfmSpecificDebugSymbolsInPackage>
 	</PropertyGroup>
 
@@ -50,15 +51,16 @@
 	<!-- The four referenced assemblies ship inside this package. Only the two
 	     that export public types (Jyro.Core and Jyro.Api) ship an XML
 	     documentation file, and Jyro.Stdlib, whose file documents the standard
-	     library functions for editors (JYRO-ADR-208). -->
-	<Target Name="IncludeProjectOutputInPackage" AfterTargets="Build">
+	     library functions for editors (JYRO-ADR-208). Hooked via
+	     TargetsForTfmSpecificBuildOutput so a no-build pack includes them. -->
+	<Target Name="IncludeProjectOutputInPackage">
 		<ItemGroup>
-			<None Include="$(TargetDir)Jyro.Core.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" />
-			<None Include="$(TargetDir)Jyro.Core.xml" Pack="true" PackagePath="lib/$(TargetFramework)/" />
-			<None Include="$(TargetDir)Jyro.Parser.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" />
-			<None Include="$(TargetDir)Jyro.Compiler.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" />
-			<None Include="$(TargetDir)Jyro.Stdlib.dll" Pack="true" PackagePath="lib/$(TargetFramework)/" />
-			<None Include="$(TargetDir)Jyro.Stdlib.xml" Pack="true" PackagePath="lib/$(TargetFramework)/" />
+			<BuildOutputInPackage Include="$(TargetDir)Jyro.Core.dll" />
+			<BuildOutputInPackage Include="$(TargetDir)Jyro.Core.xml" />
+			<BuildOutputInPackage Include="$(TargetDir)Jyro.Parser.dll" />
+			<BuildOutputInPackage Include="$(TargetDir)Jyro.Compiler.dll" />
+			<BuildOutputInPackage Include="$(TargetDir)Jyro.Stdlib.dll" />
+			<BuildOutputInPackage Include="$(TargetDir)Jyro.Stdlib.xml" />
 		</ItemGroup>
 	</Target>
 
